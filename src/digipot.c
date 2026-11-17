@@ -80,7 +80,7 @@ void WriteWiper(const CS_Device_t *pot, uint8_t wiperAddr, uint8_t value)
 
     SPI1_Host.Open(HOST_CONFIG);
     pot->csLow();
-    SPI1_Host.BufferWrite(txBuffer, 2);
+    SPI1_Host.BufferExchange(txBuffer, 2);
     pot->csHigh();
     SPI1_Host.Close();
 }
