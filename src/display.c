@@ -18,6 +18,7 @@
  *                    <------- LEFT --------->|<---- RIGHT ----->|  (LED bank)
  *
  *  LEFT  zone (DIG3-DIG6): tone parameters - boost/cut, frequency, Q
+ *  High-frequency values additionally use DIG7 for their fifth digit.
  *  RIGHT zone (DIG0-DIG2): volume / balance / gains
  *
  *  Sign handling
@@ -29,10 +30,10 @@
 #define REG_DIG0        1       // rightmost digit / LSD of the right zone
 #define REG_DIG3        4       // LSD of the left zone
 
-// Decode-mode bit for a register: reg 1 -> bit 0 ... reg 7 -> bit 6
+// Decode-mode bit for a register: reg 1 -> bit 0 ... reg 8 -> bit 7
 #define DEC(reg)        (1u << ((reg) - 1))
 #define ZONE_RIGHT      (DEC(1) | DEC(2) | DEC(3))
-#define ZONE_LEFT       (DEC(4) | DEC(5) | DEC(6) | DEC(7))
+#define ZONE_LEFT       (DEC(4) | DEC(5) | DEC(6) | DEC(7) | DEC(8))
 #define ZONE_ALL        (ZONE_RIGHT | ZONE_LEFT)
 
 // Code-B (decode mode) special codes
@@ -127,7 +128,8 @@ static const uint8_t TXT_DB[]           = { CH_d, CH_b };      // regs 4-5 next 
 // ---- AS1115 reg 8: NEG LED -------------------------------------------------
 static uint8_t lightMap = 0x00;
 #define LED_NEG_LEFT_BIT  SEG_G
-static uint8_t digitShadow[8] = {0};
+static uint8_t digitShadow[9] = {0};
+static uint8_t decodeShadow = DEC(2) | DEC(3);
 
 void Display_WriteLEDs(void) {
     AS1115_Write(0x08, lightMap);
@@ -137,7 +139,7 @@ void Display_SetNegLeftLED(uint8_t enabled) {
     if (enabled) lightMap |=  LED_NEG_LEFT_BIT;
     else         lightMap &= ~LED_NEG_LEFT_BIT;
 
-    if (lightMap != temp)
+    if (lightMap != temp && !(decodeShadow & DEC(8)))
         Display_WriteLEDs();
 }
 
@@ -248,20 +250,20 @@ void Display_SubSettingsExit(void)
 
 // Decode mode is tracked per zone so a left-zone screen (boost/cut, freq, Q)
 // never disturbs how the right zone (e.g. volume, DIG0 raw) is configured.
-// Power-up assumption: volume layout on the right (DIG1-DIG2 decoded, DIG0 raw).
-static uint8_t decodeShadow = DEC(2) | DEC(3);
-
 static void WriteDigit(uint8_t reg, uint8_t value)
 {
-    if (reg >= 1 && reg <= 7)
+    if (reg >= 1 && reg <= 8)
         digitShadow[reg] = value;
     AS1115_Write(reg, value);
 }
 
 static void SetDecode(uint8_t zones, uint8_t bits)
 {
+    bool digit8WasDecoded = (decodeShadow & DEC(8)) != 0;
     decodeShadow = (uint8_t)((decodeShadow & ~zones) | (bits & zones));
     AS1115_Write(AS1115_REG_DECODE_MODE, decodeShadow);
+    if (digit8WasDecoded && !(decodeShadow & DEC(8)))
+        AS1115_Write(8, lightMap);
 }
 
 // Writes a message that is listed left-to-right; 'rightmostReg' is where its
@@ -278,7 +280,7 @@ void Display_ShowBluetoothCommand(DisplayBluetoothCommand command, bool enabled)
     static const uint8_t nextText[] = { CH_n, CH_E, CH_X, CH_t };
     static const uint8_t prevText[] = { CH_P, CH_r, CH_E, CH_u };
     static const uint8_t pauseText[] = { CH_P, CH_P };
-    static uint8_t savedDigits[4];
+    static uint8_t savedDigits[5];
     static uint8_t savedDecode;
     static bool savedNegLeft;
     static bool overlayActive;
@@ -289,7 +291,7 @@ void Display_ShowBluetoothCommand(DisplayBluetoothCommand command, bool enabled)
         if (overlayActive)
             return;
 
-        for (uint8_t i = 0; i < 4; i++)
+        for (uint8_t i = 0; i < 5; i++)
             savedDigits[i] = digitShadow[REG_DIG3 + i];
         savedDecode = decodeShadow & ZONE_LEFT;
         savedNegLeft = (lightMap & LED_NEG_LEFT_BIT) != 0;
@@ -315,6 +317,8 @@ void Display_ShowBluetoothCommand(DisplayBluetoothCommand command, bool enabled)
                 overlayActive = false;
                 for (uint8_t i = 0; i < 4; i++)
                     WriteDigit(REG_DIG3 + i, savedDigits[i]);
+                if (savedDecode & DEC(8))
+                    WriteDigit(8, savedDigits[4]);
                 SetDecode(ZONE_LEFT, savedDecode);
                 return;
         }
@@ -327,6 +331,8 @@ void Display_ShowBluetoothCommand(DisplayBluetoothCommand command, bool enabled)
 
     for (uint8_t i = 0; i < 4; i++)
         WriteDigit(REG_DIG3 + i, savedDigits[i]);
+    if (savedDecode & DEC(8))
+        WriteDigit(8, savedDigits[4]);
     SetDecode(ZONE_LEFT, savedDecode);
     Display_SetNegLeftLED(savedNegLeft);
     overlayActive = false;
@@ -538,25 +544,24 @@ void DisplayBoostCut(int16_t value)
 // "22" ... "999"
 void DisplayFreqLow(int16_t value)
 {
-    SetDecode(ZONE_LEFT, DEC(5) | DEC(6) | DEC(7));
-    WriteDigit(REG_DIG3, CH_BLANK);
-    ShowSigned(value, 5, 3, false);
+    SetDecode(ZONE_LEFT, DEC(4) | DEC(5) | DEC(6));
+    WriteDigit(REG_DIG3 + 3, CH_BLANK);
+    ShowSigned(value, REG_DIG3, 3, false);
 }
 
-// 1000 ... 16000 Hz, shifted one digit left.
+// Display-only mapping of the existing 10-160 setting to 1,000-16,000 Hz.
 void DisplayFreqHigh(int16_t value)
 {
-    SetDecode(ZONE_ALL, ZONE_ALL);
-    WriteDigit(REG_DIG0, CODE_B_BLANK);
-    WriteDigit(7, CODE_B_BLANK);
-    ShowSigned((int16_t)(value * 100), REG_DIG0 + 1, 5, false);
-    Display_SetNegLeftLED(false);
+    // Use registers 4-8 for the five digits, leaving the right display intact.
+    SetDecode(ZONE_LEFT, DEC(4) | DEC(5) | DEC(6) | DEC(7) | DEC(8));
+    WriteNumber((uint16_t)(value * 100), REG_DIG3, 5, false, false);
 }
 
 // Q is stored in tenths and displayed as "1.0" ... "10.0".
 void DisplayQ(int16_t value)
 {
-    SetDecode(ZONE_LEFT, ZONE_LEFT);
+    SetDecode(ZONE_LEFT, DEC(4) | DEC(5) | DEC(6) | DEC(7));
+    WriteDigit(8, CH_BLANK);
     ShowSigned(value, REG_DIG3, 4, true);
 }
 

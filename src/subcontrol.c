@@ -39,10 +39,10 @@ void UpdateSubEnable(void) {
     }
     else if (isPhase180) {
         SetSubEn(true);
-        SetSubPhase(false);
+        SetSubPhase(true);
     } else {
         SetSubEn(true);
-        SetSubPhase(true);
+        SetSubPhase(false);
     }
 
     // Changing Phase affects the Phase Correct logic

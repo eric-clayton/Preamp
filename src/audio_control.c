@@ -36,7 +36,7 @@ void SetSubEn(bool enabled)
 }
 void SetSubEQ(bool enabled)
 {
-    SetExpanderRegister(SEQ_MASK, enabled ? 1 : 0);
+    SetExpanderRegister(SEQ_MASK, enabled ? 0 : 1);
 }
 
 void SetSubPhase(bool inverted)
@@ -49,7 +49,7 @@ void SetIODisabled(bool disabled)
 }
 void SetPhaseCorrect(bool phaseCorrect)
 {
-    SetExpanderRegister(PHADJ_MASK, phaseCorrect ? 1 : 0);
+    SetExpanderRegister(PHADJ_MASK, phaseCorrect ? 0 : 1);
 }
 void SetSubMute(bool muted)
 {
