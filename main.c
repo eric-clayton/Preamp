@@ -13,6 +13,7 @@
 #include "src/tone.h"
 #include "src/bluetooth.h"
 #include "src/digipot.h"
+#include "src/wireless_glue.h"
 
 int main(void) {
     SYSTEM_Initialize();
@@ -28,6 +29,7 @@ int main(void) {
     Input_Init();
     Bluetooth_Init();
     ROTARYENC_Initialize();
+    Wireless_Glue_Init();
 
     INTERRUPT_GlobalInterruptEnable(); 
 
@@ -44,6 +46,8 @@ int main(void) {
     while(1) {
 
         Power_HandleSleepWake();
+
+        Wireless_Glue_Update();
 
         IR_ProcessFrame();
 

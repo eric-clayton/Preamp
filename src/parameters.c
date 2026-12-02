@@ -11,8 +11,8 @@ Parameter_t volumeKnob        = { -325, -810,  155,   5,  25, false, false, fals
 Parameter_t balanceKnob       = { BAL_START, BAL_MIN, BAL_MAX, 1, 1, false, false, false, DisplayBalance, UpdateOutputWipers,       PARAM_STORAGE_1_BYTE};
 Parameter_t lfBoostKnob       = {    0,  -90,   90,   1,   1, true,  false, false, DisplayBoostCut,         UpdateLFBoostWipers,     PARAM_STORAGE_1_BYTE};
 Parameter_t hfBoostKnob       = {    0,  -90,   90,   1,   1, true,  false, false, DisplayBoostCut,         UpdateHFBoostWipers,     PARAM_STORAGE_1_BYTE};
-Parameter_t frequencyKnobLow  = {  511,   22,  999,   4,   4, true,  false, false, DisplayFreqLow,          UpdateLFFrequencyWipers, PARAM_STORAGE_2_BYTES};
-Parameter_t frequencyKnobHigh = {   85,   10,  160,   1,   2, true,  false, false, DisplayFreqHigh,         UpdateHFFrequencyWipers, PARAM_STORAGE_1_BYTE};
+Parameter_t frequencyKnobLow  = {  511,   22,  999,   1,   4, true,  false, false, DisplayFreqLow,          UpdateLFFrequencyWipers, PARAM_STORAGE_2_BYTES};
+Parameter_t frequencyKnobHigh = {   85,   10,  160,   1,   1, true,  false, false, DisplayFreqHigh,         UpdateHFFrequencyWipers, PARAM_STORAGE_1_BYTE};
 Parameter_t QKnobLow          = {   60,   10,  100,   1,   1, true,  false, false, DisplayQ,                UpdateLFQWipers,         PARAM_STORAGE_1_BYTE};
 Parameter_t QKnobHigh         = {   60,   10,  100,   1,   1, true,  false, false, DisplayQ,                UpdateHFQWipers,         PARAM_STORAGE_1_BYTE};
 // Sub

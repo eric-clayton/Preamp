@@ -58,6 +58,45 @@ void UI_Manager_HandleBlink() {
     }
 }
 
+bool UI_Manager_AdjustParameterBy(Parameter_t *current, int8_t direction, uint8_t count, bool fast, bool show) {
+    int16_t oldValue = current->value;
+
+    while (count--)
+        Parameter_Adjust(current, direction, fast);
+    if (current->value == oldValue)
+        return false;
+
+    // Base mode switching logic
+    if (current == &lfBoostKnob) Mode_SetEncoderLayout(&lfBoostKnob, &frequencyKnobLow, &QKnobLow, &hfBoostKnob, &balanceKnob, &volumeKnob);
+    else if (current == &hfBoostKnob)  Mode_SetEncoderLayout(&lfBoostKnob, &frequencyKnobHigh, &QKnobHigh, &hfBoostKnob, &balanceKnob, &volumeKnob);
+    else if (current == &balanceKnob || current == &volumeKnob) {
+        activeDisplay2Encoder = current;
+        display2Timer = SysTick_Now();
+    }
+
+    current->isDirty = true;
+    if (show) Parameter_Display(current);
+    Parameter_Update(current);
+    Storage_MarkDirty();
+    return true;
+}
+
+void UI_Manager_SetParameter(Parameter_t *p, int16_t value) {
+    if (value < p->minValue) value = p->minValue;
+    if (value > p->maxValue) value = p->maxValue;
+    if (value == p->value) return;
+
+    p->value = value;
+    p->isDirty = true;
+    Parameter_Update(p);
+    Storage_MarkDirty();
+}
+
+void UI_Manager_ShowToneLayout(bool hf) {
+    if (hf) Mode_SetEncoderLayout(&lfBoostKnob, &frequencyKnobHigh, &QKnobHigh, &hfBoostKnob, &balanceKnob, &volumeKnob);
+    else    Mode_SetEncoderLayout(&lfBoostKnob, &frequencyKnobLow, &QKnobLow, &hfBoostKnob, &balanceKnob, &volumeKnob);
+}
+
 void UpdateEncoders() {
     for(uint8_t i = 0; i < 6; i++) {
         Parameter_t* current = activeParameters[i];
@@ -67,23 +106,7 @@ void UpdateEncoders() {
         int8_t direction = ROTARYENC_Read(&physicalKnobs[i], SysTick_Now(), &fast);
         if (direction == 0) continue;
 
-        int16_t oldValue = current->value;
-        Parameter_Adjust(current, direction, fast);
-        if (current->value == oldValue)
-            continue;
-
-        // Base mode switching logic
-        if (current == &lfBoostKnob) Mode_SetEncoderLayout(&lfBoostKnob, &frequencyKnobLow, &QKnobLow, &hfBoostKnob, &balanceKnob, &volumeKnob);
-        else if (current == &hfBoostKnob)  Mode_SetEncoderLayout(&lfBoostKnob, &frequencyKnobHigh, &QKnobHigh, &hfBoostKnob, &balanceKnob, &volumeKnob);
-        else if (current == &balanceKnob || current == &volumeKnob) {
-            activeDisplay2Encoder = current;
-            display2Timer = SysTick_Now();
-        }
-
-        current->isDirty = true;
-        Parameter_Display(current);
-        Parameter_Update(current);
-        Storage_MarkDirty();
+        UI_Manager_AdjustParameterBy(current, direction, 1, fast, true);
     }
 
     // Timeout for volume display (unchanged)

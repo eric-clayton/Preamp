@@ -8,6 +8,7 @@
 #include "input.h"
 #include "shift_register.h"
 #include "storage.h"
+#include "wireless.h"
 
 #include "as1115.h"
 
@@ -41,6 +42,8 @@ void TurnStandby()
     SetExpanderBits(DV1_MASK | DV2_MASK | DV3_MASK | DVBT_MASK, 0);
     POWER_SetLow();
     SetPowerState(0);
+    Wireless_RefreshStatus();                // radio ACK payload now says "off" ...
+    Wireless_Update();                       // ... and the IRQ line is released before sleeping
     Storage_ForceSync();
     AS1115_Write(AS1115_REG_SHUTDOWN, AS1115_SHUTDOWN);
 
@@ -112,6 +115,9 @@ void Power_EnterSleep(void)
         PIE4bits.CCP1IE = 1;
         SLEEP();
         NOP();
+
+        Wireless_Update();                   // radio wake: a remote Power key sets remotePowerPressed
+        if (remotePowerPressed) break;
 
         __delay_ms(5);                       // let the contact settle after the wake edge
         if (PowerButton_ConfirmedPress())    // check the button BEFORE the 100 ms IR delay

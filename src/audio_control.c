@@ -36,12 +36,12 @@ void SetSubEn(bool enabled)
 }
 void SetSubEQ(bool enabled)
 {
-    SetExpanderRegister(SEQ_MASK, enabled ? 0 : 1);
+    SetExpanderRegister(SEQ_MASK, enabled ? 1 : 0);
 }
 
 void SetSubPhase(bool inverted)
 {
-    SetExpanderRegister(PHINV_MASK, inverted ? 1 : 0);
+    SetExpanderRegister(PHINV_MASK, inverted ? 0 : 1);
 }
 void SetIODisabled(bool disabled)
 {

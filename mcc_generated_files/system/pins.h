@@ -431,6 +431,27 @@
 #define VOLB_SetAnalogMode()      do { ANSELCbits.ANSELC6 = 1; } while(0)
 #define VOLB_SetDigitalMode()     do { ANSELCbits.ANSELC6 = 0; } while(0)
 
+// get/set RC7 aliases
+#define RF_IRQ_TRIS                 TRISCbits.TRISC7
+#define RF_IRQ_LAT                  LATCbits.LATC7
+#define RF_IRQ_PORT                 PORTCbits.RC7
+#define RF_IRQ_WPU                  WPUCbits.WPUC7
+#define RF_IRQ_OD                   ODCONCbits.ODCC7
+#define RF_IRQ_ANS                  ANSELCbits.ANSELC7
+#define RF_IRQ_SetHigh()            do { LATCbits.LATC7 = 1; } while(0)
+#define RF_IRQ_SetLow()             do { LATCbits.LATC7 = 0; } while(0)
+#define RF_IRQ_Toggle()             do { LATCbits.LATC7 = ~LATCbits.LATC7; } while(0)
+#define RF_IRQ_GetValue()           PORTCbits.RC7
+#define RF_IRQ_SetDigitalInput()    do { TRISCbits.TRISC7 = 1; } while(0)
+#define RF_IRQ_SetDigitalOutput()   do { TRISCbits.TRISC7 = 0; } while(0)
+#define RF_IRQ_SetPullup()          do { WPUCbits.WPUC7 = 1; } while(0)
+#define RF_IRQ_ResetPullup()        do { WPUCbits.WPUC7 = 0; } while(0)
+#define RF_IRQ_SetPushPull()        do { ODCONCbits.ODCC7 = 0; } while(0)
+#define RF_IRQ_SetOpenDrain()       do { ODCONCbits.ODCC7 = 1; } while(0)
+#define RF_IRQ_SetAnalogMode()      do { ANSELCbits.ANSELC7 = 1; } while(0)
+#define RF_IRQ_SetDigitalMode()     do { ANSELCbits.ANSELC7 = 0; } while(0)
+#define RC7_SetInterruptHandler  RF_IRQ_SetInterruptHandler
+
 // get/set RD0 aliases
 #define BLED_TRIS                 TRISDbits.TRISD0
 #define BLED_LAT                  LATDbits.LATD0
@@ -866,6 +887,46 @@ extern void (*PSW_InterruptHandler)(void);
  * @return none
  */
 void PSW_DefaultInterruptHandler(void);
+
+/**
+ * @ingroup  pinsdriver
+ * @brief Interrupt on Change Handler for the RF_IRQ pin functionality
+ * @param none
+ * @return none
+ */
+void RF_IRQ_ISR(void);
+
+/**
+ * @ingroup  pinsdriver
+ * @brief Interrupt Handler Setter for RF_IRQ pin interrupt-on-change functionality.
+ *        Allows selecting an interrupt handler for RF_IRQ at application runtime
+ * @pre Pins intializer called
+ * @param InterruptHandler function pointer.
+ * @return none
+ */
+void RF_IRQ_SetInterruptHandler(void (* InterruptHandler)(void));
+
+/**
+ * @ingroup  pinsdriver
+ * @brief Dynamic Interrupt Handler for RF_IRQ pin.
+ *        This is a dynamic interrupt handler to be used together with the RF_IRQ_SetInterruptHandler() method.
+ *        This handler is called every time the RF_IRQ ISR is executed and allows any function to be registered at runtime.
+ * @pre Pins intializer called
+ * @param none
+ * @return none
+ */
+extern void (*RF_IRQ_InterruptHandler)(void);
+
+/**
+ * @ingroup  pinsdriver
+ * @brief Default Interrupt Handler for RF_IRQ pin. 
+ *        This is a predefined interrupt handler to be used together with the RF_IRQ_SetInterruptHandler() method.
+ *        This handler is called every time the RF_IRQ ISR is executed. 
+ * @pre Pins intializer called
+ * @param none
+ * @return none
+ */
+void RF_IRQ_DefaultInterruptHandler(void);
 
 
 #endif // PINS_H

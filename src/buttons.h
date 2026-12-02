@@ -36,6 +36,11 @@ void Button_SetExclusive(ButtonType button);
 void Button_ClearExclusive(void);
 ButtonType Button_GetExclusive(void);
 
+// Remote (radio) key events. event is BUTTON_EVENT_PRESSED, BUTTON_EVENT_LONG_PRESS
+// or BUTTON_EVENT_RELEASED. SHORT_PRESS is published on release, exactly like a
+// front-panel press, and the exclusive-button rule is honoured.
+void Button_RemoteEvent(ButtonType button, ButtonEvent event);
+
 extern volatile uint8_t failedKeyReads;
 
 #endif // BUTTONS_H

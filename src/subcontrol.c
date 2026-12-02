@@ -15,7 +15,7 @@ void UpdatePhaseCorrect(void);
  */
 void UpdateSubEQ(void) {
     int16_t eq = subEqKnob.value / SUB_EQ_STEPS_PER_OPTION;
-    isSubEqEnabled = (eq != 0); 
+    isSubEqEnabled = (eq == 0); 
 
     if (isSubEqEnabled) {
         SetSubEQ(true);

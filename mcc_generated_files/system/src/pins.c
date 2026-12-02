@@ -36,6 +36,7 @@
 
 void (*HFBCCS_InterruptHandler)(void);
 void (*PSW_InterruptHandler)(void);
+void (*RF_IRQ_InterruptHandler)(void);
 
 void PIN_MANAGER_Initialize(void)
 {
@@ -73,7 +74,7 @@ void PIN_MANAGER_Initialize(void)
     */
     ANSELA = 0x80;
     ANSELB = 0xC0;
-    ANSELC = 0x82;
+    ANSELC = 0x2;
     ANSELD = 0x0;
     ANSELE = 0x4;
     ANSELF = 0x40;
@@ -142,7 +143,7 @@ void PIN_MANAGER_Initialize(void)
     IOCBN = 0x10;
     IOCBF = 0x0;
     IOCCP = 0x0;
-    IOCCN = 0x0;
+    IOCCN = 0x80;
     IOCCF = 0x0;
     IOCEP = 0x0;
     IOCEN = 0x0;
@@ -150,6 +151,7 @@ void PIN_MANAGER_Initialize(void)
 
     HFBCCS_SetInterruptHandler(HFBCCS_DefaultInterruptHandler);
     PSW_SetInterruptHandler(PSW_DefaultInterruptHandler);
+    RF_IRQ_SetInterruptHandler(RF_IRQ_DefaultInterruptHandler);
 
     // Enable PIE0bits.IOCIE interrupt 
     PIE0bits.IOCIE = 1; 
@@ -166,6 +168,11 @@ void PIN_MANAGER_IOC(void)
     if(IOCBFbits.IOCBF4 == 1)
     {
         PSW_ISR();  
+    }
+    // interrupt on change for pin RF_IRQ
+    if(IOCCFbits.IOCCF7 == 1)
+    {
+        RF_IRQ_ISR();  
     }
 }
    
@@ -227,6 +234,36 @@ void PSW_SetInterruptHandler(void (* InterruptHandler)(void)){
 void PSW_DefaultInterruptHandler(void){
     // add your PSW interrupt custom code
     // or set custom function using PSW_SetInterruptHandler()
+}
+   
+/**
+   RF_IRQ Interrupt Service Routine
+*/
+void RF_IRQ_ISR(void) {
+
+    // Add custom RF_IRQ code
+
+    // Call the interrupt handler for the callback registered at runtime
+    if(RF_IRQ_InterruptHandler)
+    {
+        RF_IRQ_InterruptHandler();
+    }
+    IOCCFbits.IOCCF7 = 0;
+}
+
+/**
+  Allows selecting an interrupt handler for RF_IRQ at application runtime
+*/
+void RF_IRQ_SetInterruptHandler(void (* InterruptHandler)(void)){
+    RF_IRQ_InterruptHandler = InterruptHandler;
+}
+
+/**
+  Default interrupt handler for RF_IRQ
+*/
+void RF_IRQ_DefaultInterruptHandler(void){
+    // add your RF_IRQ interrupt custom code
+    // or set custom function using RF_IRQ_SetInterruptHandler()
 }
 /**
  End of File

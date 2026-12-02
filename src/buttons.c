@@ -63,6 +63,50 @@ void Button_SetExclusive(ButtonType button) { exclusiveButton = button; }
 void Button_ClearExclusive(void) { exclusiveButton = BUTTON_NONE; }
 ButtonType Button_GetExclusive(void) { return exclusiveButton; }
 
+// --- Remote (radio) buttons ---
+// The remote reports press / long press / release. These publish the same events
+// a front-panel press would, so every subscriber behaves identically.
+static ButtonType remoteButton = BUTTON_NONE;
+static bool remoteLongFired = false;
+
+static bool RemoteButtonAllowed(ButtonType button) {
+    bool isSubSettingsButton = button >= BUTTON_INPUT_ONE &&
+                               button <= BUTTON_TONE;
+    return exclusiveButton == BUTTON_NONE ||
+           button == exclusiveButton ||
+           isSubSettingsButton;
+}
+
+void Button_RemoteEvent(ButtonType button, ButtonEvent event) {
+    if (button >= BUTTON_NONE) return;
+
+    switch (event) {
+    case BUTTON_EVENT_PRESSED:
+        if (!RemoteButtonAllowed(button)) { remoteButton = BUTTON_NONE; return; }
+        remoteButton = button;
+        remoteLongFired = false;
+        PublishEvent(button, BUTTON_EVENT_PRESSED);
+        break;
+
+    case BUTTON_EVENT_LONG_PRESS:
+        if (button != remoteButton) return;
+        remoteLongFired = true;
+        PublishEvent(button, BUTTON_EVENT_LONG_PRESS);
+        break;
+
+    case BUTTON_EVENT_RELEASED:
+        if (button != remoteButton) return;
+        PublishEvent(button, BUTTON_EVENT_RELEASED);
+        if (!remoteLongFired)
+            PublishEvent(button, BUTTON_EVENT_SHORT_PRESS);
+        remoteButton = BUTTON_NONE;
+        break;
+
+    default:
+        break;
+    }
+}
+
 void UpdateButton() {
     if (!buttonEventPending) return;
     buttonEventPending = false;
