@@ -6,6 +6,7 @@
 
 #define DISPLAY_TIMEOUT 4000
 #define BLINK_INTERVAL 250 // Moved here from the old buttons.c
+#define SCROLL_INTERVAL 2000 // Setup pages: show the next setting this often
 
 Parameter_t* activeDisplay2Encoder = &volumeKnob;
 Parameter_t* activeParameters[6] = {NULL, NULL, NULL, NULL, NULL, NULL};
@@ -13,6 +14,11 @@ uint32_t display2Timer = 0;
 
 
 static LEDType activeBlinkLed = LED_NONE;
+
+// Setup pages (sub settings, input settings) step through their settings on their own.
+static bool scrollActive = false;
+static uint8_t scrollIndex = 0;
+static uint32_t scrollTimer = 0;
 static uint32_t lastBlinkTime = 0;
 
 // ... (other variables like activeParameters) ...
@@ -33,12 +39,19 @@ void UI_Manager_ApplyLayout(const UI_Layout* layout) {
     activeBlinkLed = layout->blinkLed;
     Display_SetBlinkBitIndex(activeBlinkLed); 
     Display_SetNegLeftLED(false);
+    activeDisplay2Encoder = &volumeKnob;    // a pending balance timeout must not draw over the setup page
     Parameter_Display(activeParameters[0]);
+
+    scrollActive = true;
+    scrollIndex = 0;
+    scrollTimer = SysTick_Now();
 }
 
 void UI_Manager_Reset() {
     Mode_SetEncoderLayout(&lfBoostKnob, &frequencyKnobLow, &QKnobLow, &hfBoostKnob, &balanceKnob, &volumeKnob);
     
+    scrollActive = false;
+
     // Reset Blink State
     activeBlinkLed = LED_NONE;
     Display_SetBlinkBitIndex(LED_NONE);
@@ -78,6 +91,13 @@ bool UI_Manager_AdjustParameterBy(Parameter_t *current, int8_t direction, uint8_
     if (show) Parameter_Display(current);
     Parameter_Update(current);
     Storage_MarkDirty();
+
+    if (scrollActive) {                         // start the 2 s interval again from this setting
+        for (uint8_t i = 0; i < 6; i++) {
+            if (activeParameters[i] == current) { scrollIndex = i; break; }
+        }
+        scrollTimer = SysTick_Now();
+    }
     return true;
 }
 
@@ -97,6 +117,22 @@ void UI_Manager_ShowToneLayout(bool hf) {
     else    Mode_SetEncoderLayout(&lfBoostKnob, &frequencyKnobLow, &QKnobLow, &hfBoostKnob, &balanceKnob, &volumeKnob);
 }
 
+// In a setup page, show the next setting every SCROLL_INTERVAL.
+static void HandleSetupScroll(void) {
+    if (!scrollActive) return;
+    if (SysTick_Now() - scrollTimer < SCROLL_INTERVAL) return;
+    scrollTimer = SysTick_Now();
+
+    for (uint8_t step = 1; step <= 6; step++) {
+        uint8_t i = (uint8_t)((scrollIndex + step) % 6);
+        if (activeParameters[i] != NULL) {
+            scrollIndex = i;
+            Parameter_Display(activeParameters[i]);
+            return;
+        }
+    }
+}
+
 void UpdateEncoders() {
     for(uint8_t i = 0; i < 6; i++) {
         Parameter_t* current = activeParameters[i];
@@ -108,6 +144,8 @@ void UpdateEncoders() {
 
         UI_Manager_AdjustParameterBy(current, direction, 1, fast, true);
     }
+
+    HandleSetupScroll();
 
     // Timeout for volume display (unchanged)
     if (activeDisplay2Encoder != &volumeKnob) {
