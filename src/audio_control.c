@@ -30,9 +30,21 @@ void AudioControl_SetTone(uint8_t tone)
 {
     SetExpanderRegister(TONE_MASK, tone);
 }
+// The sub output is on only when the sub setting asks for it AND the unit is not
+// muted. Mute is an overlay: releasing it restores the setting instead of forcing
+// the sub on, and a sub change made while muted stays off until the mute releases.
+static bool subWanted = false;
+static bool subMuted  = false;
+
+static void ApplySubEnable(void)
+{
+    SetExpanderRegister(SUBEN_MASK, (subWanted && !subMuted) ? 1 : 0);
+}
+
 void SetSubEn(bool enabled)
 {
-    SetExpanderRegister(SUBEN_MASK, enabled ? 1 : 0);
+    subWanted = enabled;
+    ApplySubEnable();
 }
 void SetSubEQ(bool enabled)
 {
@@ -53,7 +65,8 @@ void SetPhaseCorrect(bool phaseCorrect)
 }
 void SetSubMute(bool muted)
 {
-    SetSubEn(!muted);
+    subMuted = muted;
+    ApplySubEnable();
 }
 
 bool IsInputOneExpanderBitSet(void)   { return (hc595_shadow & DV1_MASK) != 0; }
