@@ -57,6 +57,28 @@ int8_t ROTARYENC_Read(PhysicalKnob_t *hw, uint32_t systemTicks, bool *fast)
         return 0;
     }
 
+    // Start gate. Once a turn is under way every step counts, including a reversal.
+    // From rest or after a pause the knob has to move a net ENC_START_COUNTS steps one
+    // way first. A step the other way cancels one forward step instead of starting
+    // over, so the chatter of a slow turn does not hold it back, while a bounce back
+    // and forth never gets anywhere.
+    if (hw->active && timeDelta > ENC_ACTIVE_IDLE_MS) {
+        hw->active = false;
+        hw->net = 0;                          // a fresh start after a pause
+    }
+    if (!hw->active) {
+        if (timeDelta > ENC_START_WINDOW_MS)
+            hw->net = 0;                      // old progress is forgotten
+        hw->net = (int8_t)(hw->net + direction);
+        if (hw->net > -ENC_START_COUNTS && hw->net < ENC_START_COUNTS) {
+            hw->lastDirection  = direction;
+            hw->lastChangeTime = systemTicks;
+            return 0;                         // not there yet
+        }
+        hw->active = true;
+        hw->net = 0;
+    }
+
     *fast = (direction == hw->lastDirection && timeDelta < FAST_THRESHOLD);
 
     hw->lastDirection  = direction;
