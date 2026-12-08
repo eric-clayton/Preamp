@@ -71,6 +71,15 @@ void UI_Manager_HandleBlink() {
     }
 }
 
+// A setting was just touched: start the setup page's scroll interval again from it.
+static void ScrollTouch(Parameter_t *touched) {
+    if (!scrollActive) return;
+    for (uint8_t i = 0; i < 6; i++) {
+        if (activeParameters[i] == touched) { scrollIndex = i; break; }
+    }
+    scrollTimer = SysTick_Now();
+}
+
 bool UI_Manager_AdjustParameterBy(Parameter_t *current, int8_t direction, uint8_t count, bool fast, bool show) {
     int16_t oldValue = current->value;
 
@@ -92,24 +101,21 @@ bool UI_Manager_AdjustParameterBy(Parameter_t *current, int8_t direction, uint8_
     Parameter_Update(current);
     Storage_MarkDirty();
 
-    if (scrollActive) {                         // start the 2 s interval again from this setting
-        for (uint8_t i = 0; i < 6; i++) {
-            if (activeParameters[i] == current) { scrollIndex = i; break; }
-        }
-        scrollTimer = SysTick_Now();
-    }
+    ScrollTouch(current);                       // start the 2 s interval again from this setting
     return true;
 }
 
-void UI_Manager_SetParameter(Parameter_t *p, int16_t value) {
+void UI_Manager_SetParameter(Parameter_t *p, int16_t value, bool show) {
     if (value < p->minValue) value = p->minValue;
     if (value > p->maxValue) value = p->maxValue;
     if (value == p->value) return;
 
     p->value = value;
     p->isDirty = true;
+    if (show) Parameter_Display(p);
     Parameter_Update(p);
     Storage_MarkDirty();
+    ScrollTouch(p);
 }
 
 void UI_Manager_ShowToneLayout(bool hf) {

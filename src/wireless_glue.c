@@ -11,7 +11,7 @@
 #include "power.h"
 #include "balance.h"
 #include "input.h"
-#include "shift_register.h"
+#include "tone.h"
 #include "systick.h"
 
 /* ---- Assumptions to confirm (each is a one-line change) ------------------ */
@@ -25,7 +25,6 @@
 
 static bool in_standby(void)   { return GetPowerState() == 0; }
 
-
 /* Setup = any layout other than the normal tone/volume one. The base layouts
  * (Mode_SetEncoderLayout) put lfBoostKnob on encoder 0 and volumeKnob on encoder 5;
  * the tone (sub) and input setup layouts replace both. */
@@ -34,10 +33,9 @@ static bool in_setup(void)
     return activeParameters[0] != &lfBoostKnob || activeParameters[5] != &volumeKnob;
 }
 
-/* Tone filters engaged. Confirm the polarity of TONE_MASK against tone.c. */
-static bool tone_filters_on(void) { return (hc595_shadow & TONE_MASK) != 0; }
+static bool tone_filters_on(void) { return isToneOn != 0; }
 
-/* 0 = In1, 1 = In2, 2 = In3, 3 = BT. Confirm the InputType order in input.h. */
+/* 0 = In1, 1 = In2, 2 = In3, 3 = BT (the InputType order, as input.c indexes it). */
 static uint8_t input_index(void)
 {
     InputType t = GetInputType();
@@ -46,33 +44,43 @@ static uint8_t input_index(void)
 
 static uint16_t rf_millis(void) { return (uint16_t)SysTick_Now(); }
 
+/* ---- Setup pages ------------------------------------------------------------- */
+/* Tone-long-press opens the sub page (layout starts with subLevelKnob); an input's
+ * long press opens that input's page (layout starts with its power-on delay). */
+#define NO_PAGE 0xFF
+static Parameter_t *const IN_ON_KNOB[4]   = { &inputOneOnKnob,   &inputTwoOnKnob,   &inputThreeOnKnob,   &inputBtOnKnob };
+static Parameter_t *const IN_OFF_KNOB[4]  = { &inputOneOffKnob,  &inputTwoOffKnob,  &inputThreeOffKnob,  &inputBtOffKnob };
+static Parameter_t *const IN_GAIN_KNOB[4] = { &inputOneGainKnob, &inputTwoGainKnob, &inputThreeGainKnob, &inputBtGainKnob };
+
+static bool open_sub_page(void) { return activeParameters[0] == &subLevelKnob; }
+
+static uint8_t open_input_page(void)         /* which input's page is open, or NO_PAGE */
+{
+    uint8_t i;
+    for (i = 0; i < 4; i++)
+        if (activeParameters[0] == IN_ON_KNOB[i]) return i;
+    return NO_PAGE;
+}
+
 static void put16(uint8_t *o, uint16_t v)
 {
     o[0] = (uint8_t)(v & 0xFF);
     o[1] = (uint8_t)(v >> 8);
 }
 
-/* subLevelKnob runs -60..60 (tenths of dB); the protocol carries 0..99. */
-static uint8_t sub_level_0_99(void)
-{
-    int32_t range = (int32_t)subLevelKnob.maxValue - subLevelKnob.minValue;
-    int32_t off   = (int32_t)subLevelKnob.value    - subLevelKnob.minValue;
-
-    if (range <= 0) return 0;
-    return (uint8_t)((off * 99 + range / 2) / range);
-}
-
 /* ---- Status block (handoff note, section 4) -------------------------------- */
 static void rf_build_status(uint8_t *o)
 {
     int16_t bal = Balance_Offset(balanceKnob.value);
+    uint8_t ip = open_input_page();
 
     if (bal > 127)  bal = 127;
     if (bal < -127) bal = -127;
 
     o[0]  = (uint8_t)((in_standby() ? 0 : 0x01) |
                       (tone_filters_on() ? 0x02 : 0) |
-                      (in_setup() ? 0x04 : 0));
+                      (in_setup() ? 0x04 : 0) |
+                      (ip != NO_PAGE ? 0x08 : 0));      /* the open setup page is an input page */
     o[1]  = input_index();
     put16(&o[2], (uint16_t)volumeKnob.value);           /* tenths of dB, same unit */
     o[4]  = (uint8_t)(int8_t)bal;
@@ -84,11 +92,45 @@ static void rf_build_status(uint8_t *o)
     o[12] = (uint8_t)QKnobHigh.value;
     o[13] = (uint8_t)(subPhaseKnob.value / SUB_PHASE_STEPS_PER_OPTION);   /* 0 off, 1 0deg, 2 180deg */
     o[14] = (subEqKnob.value / SUB_EQ_STEPS_PER_OPTION == SUB_EQ_IN_OPTION) ? 1 : 0;
-    o[15] = sub_level_0_99();                           /* one sub level on the preamp: L and R carry it */
+    o[15] = (uint8_t)(int8_t)subLevelKnob.value;        /* tenths of dB; one sub level, so L and R carry it */
     o[16] = o[15];
+
+    /* the settings of the open setup page (see protocol.h) */
+    o[17] = o[18] = o[19] = 0;
+    if (ip != NO_PAGE) {
+        o[17] = (uint8_t)IN_ON_KNOB[ip]->value;         /* power-on delay */
+        o[18] = (uint8_t)IN_OFF_KNOB[ip]->value;        /* power-off delay, 100 = never */
+        o[19] = (uint8_t)IN_GAIN_KNOB[ip]->value;       /* input gain, tenths */
+    } else if (open_sub_page()) {
+        o[17] = (uint8_t)subOuputKnob.value;            /* sub output level, tenths of volts */
+    }
 }
 
 /* ---- Remote turns a control ------------------------------------------------ */
+
+/* Direction of each remote control: +1 = a clockwise turn raises the value.
+ * Set an entry to -1 to flip that one control. (To flip everything on one remote
+ * encoder, use ENC_REVERSE_VOL / ENC_REVERSE_FUNC in the remote's config.h instead.)
+ * Indexed by the CTL_* ids in protocol.h. */
+static const int8_t rf_dir[CTL_COUNT] = {
+    +1,   /* CTL_VOLUME      */
+    +1,   /* CTL_BALANCE     */
+    +1,   /* CTL_LF_GAIN     */
+    +1,   /* CTL_LF_FREQ     */
+    +1,   /* CTL_LF_Q        */
+    +1,   /* CTL_HF_GAIN     */
+    +1,   /* CTL_HF_FREQ     */
+    +1,   /* CTL_HF_Q        */
+    +1,   /* CTL_SUB_MODE    + = Off -> 0deg -> 180deg */
+    +1,   /* CTL_SUB_EQ      + = EQ in, - = EQ out */
+    +1,   /* CTL_SUB_LEVEL_L */
+    +1,   /* CTL_SUB_LEVEL_R */
+    +1,   /* CTL_SUB_OUT_GAIN  (setup, sub page) */
+    +1,   /* CTL_IN_ON_DELAY   (setup, input page) */
+    +1,   /* CTL_IN_OFF_DELAY  (setup, input page) */
+    +1    /* CTL_IN_GAIN       (setup, input page) */
+};
+
 static Parameter_t *control_param(uint8_t control)
 {
     switch (control) {
@@ -109,46 +151,77 @@ static Parameter_t *control_param(uint8_t control)
 }
 
 /* One detent moves a whole option (Off -> 0deg -> 180deg). Stops at the ends. */
-static void step_sub_mode(int8_t dir, uint8_t n)
+static void step_sub_mode(int8_t dir, uint8_t n, bool show)
 {
     int16_t opt = subPhaseKnob.value / SUB_PHASE_STEPS_PER_OPTION + dir * (int16_t)n;
 
     if (opt < 0) opt = 0;
     if (opt > SUB_PHASE_OPTION_COUNT - 1) opt = SUB_PHASE_OPTION_COUNT - 1;
-    UI_Manager_SetParameter(&subPhaseKnob, (int16_t)(opt * SUB_PHASE_STEPS_PER_OPTION));
+    UI_Manager_SetParameter(&subPhaseKnob, (int16_t)(opt * SUB_PHASE_STEPS_PER_OPTION), show);
 }
 
 /* Positive = EQ in, negative = EQ out (so merged detents cannot flip it back). */
-static void step_sub_eq(int8_t dir)
+static void step_sub_eq(int8_t dir, bool show)
 {
     int16_t opt = (dir > 0) ? SUB_EQ_IN_OPTION : (1 - SUB_EQ_IN_OPTION);
 
     if (subEqKnob.value / SUB_EQ_STEPS_PER_OPTION == opt) return;
-    UI_Manager_SetParameter(&subEqKnob, (int16_t)(opt * SUB_EQ_STEPS_PER_OPTION));
+    UI_Manager_SetParameter(&subEqKnob, (int16_t)(opt * SUB_EQ_STEPS_PER_OPTION), show);
+}
+
+/* The settings of the open setup page. Everything else is ignored while setup is open. */
+static Parameter_t *setup_param(uint8_t control)
+{
+    uint8_t ip = open_input_page();
+
+    if (ip != NO_PAGE) {
+        switch (control) {
+        case CTL_IN_ON_DELAY:  return IN_ON_KNOB[ip];
+        case CTL_IN_OFF_DELAY: return IN_OFF_KNOB[ip];
+        case CTL_IN_GAIN:      return IN_GAIN_KNOB[ip];
+        default:               return NULL;
+        }
+    }
+    if (open_sub_page()) {
+        switch (control) {
+        case CTL_SUB_LEVEL_L:
+        case CTL_SUB_LEVEL_R:  return &subLevelKnob;
+        case CTL_SUB_EQ:       return &subEqKnob;
+        case CTL_SUB_MODE:     return &subPhaseKnob;
+        case CTL_SUB_OUT_GAIN: return &subOuputKnob;
+        default:               return NULL;
+        }
+    }
+    return NULL;
 }
 
 static void rf_adjust(uint8_t control, int8_t steps)
 {
-    Parameter_t *p = control_param(control);
+    bool setup = in_setup();
+    Parameter_t *p = setup ? setup_param(control) : control_param(control);
     int8_t dir;
     uint8_t n;
 
     if (p == NULL || steps == 0) return;
-    if (in_standby() || in_setup()) return;
+    if (in_standby()) return;
 
+    if (rf_dir[control] < 0) steps = (int8_t)-steps;   /* control is flipped (steps is limited to +-100) */
     dir = (steps > 0) ? 1 : -1;
     n   = (uint8_t)((steps > 0) ? steps : -steps);
 
-    if (p == &subPhaseKnob) { step_sub_mode(dir, n); return; }
-    if (p == &subEqKnob)    { step_sub_eq(dir);      return; }
+    if (p == &subPhaseKnob) { step_sub_mode(dir, n, setup); return; }
+    if (p == &subEqKnob)    { step_sub_eq(dir, setup);      return; }
 
-    if (p == &lfBoostKnob || p == &frequencyKnobLow || p == &QKnobLow)
-        UI_Manager_ShowToneLayout(false);
-    else if (p == &hfBoostKnob || p == &frequencyKnobHigh || p == &QKnobHigh)
-        UI_Manager_ShowToneLayout(true);
+    if (!setup) {
+        if (p == &lfBoostKnob || p == &frequencyKnobLow || p == &QKnobLow)
+            UI_Manager_ShowToneLayout(false);
+        else if (p == &hfBoostKnob || p == &frequencyKnobHigh || p == &QKnobHigh)
+            UI_Manager_ShowToneLayout(true);
+    }
 
-    /* Sub level has no screen outside Setup, so it is applied without drawing. */
-    UI_Manager_AdjustParameterBy(p, dir, n, false, p != &subLevelKnob);
+    /* In a setup page every setting is drawn (and the page's scroll restarts from it).
+     * Outside setup the sub level has no screen, so it is applied without drawing. */
+    UI_Manager_AdjustParameterBy(p, dir, n, false, setup || p != &subLevelKnob);
 }
 
 /* ---- Remote key events ------------------------------------------------------ */
@@ -214,3 +287,4 @@ void Wireless_Glue_Update(void)
     }
     Wireless_Update();
 }
+ 
